@@ -1,0 +1,5 @@
+P-2040|Hex bolt M10 zinc plated|0.52|800|PCE|2025-04-01
+P-2041|Hex nut M10|0.09|2500|PCE|2025-04-01
+P-2042|Threaded rod M10 1m|3.75|60|PCE|2025-04-01
+P-2043|Steel angle 40x40|9.90|35|MTR|2025-04-01
+P-2044|Mounting rail 2m|14.30|20|PCE|2025-04-01

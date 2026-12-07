@@ -1,0 +1,6 @@
+[
+  {"sku": "J-1", "description": "LED bulb E27 9W", "unitPrice": 2.49, "uom": "PCE", "qty": 300},
+  {"sku": "J-2", "description": "LED bulb E14 5W", "unitPrice": 1.99, "uom": "PCE", "qty": 150},
+  {"sku": "J-3", "description": "Extension cord 5m", "unitPrice": 0, "uom": "PCE", "qty": 40},
+  {"sku": "J-3", "description": "Extension cord 10m", "unitPrice": 11.5, "uom": "PCE", "qty": 25}
+]

@@ -1,0 +1,8 @@
+# ImportGuard rules for examples/products.csv
+delimiter=,
+required=product_code,name,price
+unique=product_code
+number.price=positive
+number.quantity=nonNegative
+date.valid_from=yyyy-MM-dd
+allowed.unit=PCE,MTR,KGM

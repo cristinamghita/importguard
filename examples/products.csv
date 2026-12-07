@@ -1,0 +1,8 @@
+product_code,name,price,quantity,unit,valid_from
+P-1040,Hex bolt M8,0.35,1200,PCE,2025-01-01
+P-1041,Steel washer,0.08,5000,PCE,2025-01-01
+P-1042,Copper pipe 15mm,12.90,80,MTR,2025-02-15
+P-1042,Copper pipe 22mm,18.40,45,MTR,2025-02-15
+P-1043,,4.50,200,PCE,2025-03-01
+P-1044,Cable tie 200mm,-0.02,900,PCE,2025-03-01
+P-1045,Wood screw 4x40,0.11,3000,BOX,15/03/2025
