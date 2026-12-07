@@ -1,5 +1,7 @@
 package importguard;
 
+import importguard.testsupport.TestData;
+import importguard.testsupport.XlsxTestWriter;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -36,8 +38,8 @@ class MainTest {
 
     @Test
     void rulesModeKeepsWorkingAndWritesReport() throws Exception {
-        Path csv = write("products.csv", ValidatorTest.PRODUCTS_CSV);
-        Path rules = write("products.rules", ValidatorTest.PRODUCTS_RULES);
+        Path csv = write("products.csv", TestData.PRODUCTS_CSV);
+        Path rules = write("products.rules", TestData.PRODUCTS_RULES);
         Path report = dir.resolve("issues.csv");
         Run r = run(csv.toString(), rules.toString(), "--report", report.toString());
         assertEquals(1, r.code, r.out + r.err);
