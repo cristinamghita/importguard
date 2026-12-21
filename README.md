@@ -27,6 +27,7 @@ It comes from real ERP data-import work: duplicate product codes, missing names,
 - [Rules file reference](#rules-file-reference)
 - [Tips for Windows](#tips-for-windows)
 - [Project structure](#project-structure)
+- [Architecture & design patterns](#architecture--design-patterns)
 - [Limitations](#limitations)
 
 ---
@@ -40,11 +41,13 @@ It comes from real ERP data-import work: duplicate product codes, missing names,
           delimiter)                    file)
 ```
 
-1. **Read.** The format comes from the file extension. If the extension is unknown, ImportGuard checks the content instead. For text files it detects the encoding and the delimiter. Every format becomes the same in-memory table of headers and rows.
-2. **Detect columns** *(auto mode)*. Each column gets a score for each role (code, name, price, unit, quantity, valid_from), based on its header and its values. The best matches win, and one column never gets two roles. See [Column detection](#column-detection).
-3. **Build rules.** In auto mode, sensible default rules are created from the detected columns. In rules mode, your rules file is loaded instead.
-4. **Validate.** Every rule is checked row by row. Each problem becomes an *issue* with a row, column, level (`ERROR` or `WARNING`) and message.
-5. **Report.** Issues are printed to the console and, optionally, written to a CSV report. The exit code tells scripts whether the file passed.
+1. **Read.** The format comes from the file extension. If the extension is unknown, ImportGuard checks the content instead. For text files it detects the encoding and the delimiter. Every format becomes the same in-memory table of headers and rows. *(`io`: `TableReader` → `TableFormatFactory` → a `TableFormat` strategy)*
+2. **Detect columns** *(auto mode)*. Each column gets a score for each role (code, name, price, unit, quantity, valid_from), based on its header and its values. The best matches win, and one column never gets two roles. See [Column detection](#column-detection). *(`detection`: `ColumnDetector` → `ColumnMapping`)*
+3. **Build rules.** In auto mode, sensible default rules are created from the detected columns. In rules mode, your rules file is loaded instead. *(`config`: `DefaultRulesFactory` or `RulesFileParser` → `Config`)*
+4. **Validate.** Every rule is checked row by row. Each problem becomes an *issue* with a row, column, level (`ERROR` or `WARNING`) and message. *(`validation`: `RuleSetFactory` turns the `Config` into `ValidationRule` strategies that `Validator` runs)*
+5. **Report.** Issues are printed to the console and, optionally, written to a CSV report. The exit code tells scripts whether the file passed. *(`view`: `ConsoleReportView`, `CsvReportWriter`; `controller`: exit code)*
+
+The whole flow is driven by `ImportGuardController`, which receives the parsed command line (`CliOptions`) and talks to the user only through the `ReportView` interface. See [Architecture & design patterns](#architecture--design-patterns).
 
 Row numbers match what you see in a spreadsheet. When the file has a header, the header is row 1 and the first data row is row 2. Blank lines are skipped but still counted, so the numbers stay correct.
 
@@ -457,27 +460,102 @@ importguard/
 │   └── no_header.txt       # pipe-separated, no header row
 └── src/
     ├── main/java/importguard/
-    │   ├── Main.java           # CLI: auto mode, rules mode, options, output, report
-    │   ├── TableReader.java    # format detection (extension + sniffing), header detection
-    │   ├── TextDecoder.java    # encoding detection (BOM / UTF-8 / Windows-1252)
-    │   ├── CsvReader.java      # CSV/TXT/TSV parsing with quotes, delimiter detection
-    │   ├── XlsxReader.java     # .xlsx reader using java.util.zip + DOM
-    │   ├── JsonReader.java     # minimal JSON parser for arrays of objects
-    │   ├── Table.java          # format-independent headers + rows
-    │   ├── Role.java           # roles, EN/DE/RO header synonyms, units of measure
-    │   ├── ColumnDetector.java # header + content scoring, role assignment, --map
-    │   ├── DefaultRules.java   # rules used by auto mode
-    │   ├── Config.java         # rules file loader / writer
-    │   ├── Validator.java      # rule checks
-    │   ├── NumberParser.java   # decimal comma / thousands / currency parsing
-    │   ├── Dates.java          # strict dates, date pattern detection
-    │   └── Issue.java          # row / column / message / severity record
+    │   ├── Main.java                    # thin entry point: wires ConsoleReportView + controller, exits
+    │   ├── cli/                         # command line → immutable options
+    │   │   ├── CliParser.java           # parses args (no printing, no file access)
+    │   │   ├── CliOptions.java          # immutable record + Builder
+    │   │   └── UsageException.java      # wrong number of arguments
+    │   ├── controller/
+    │   │   ├── ImportGuardController.java # read → detect → validate → report, returns the exit code
+    │   │   └── ExitCode.java            # 0 / 1 / 2
+    │   ├── view/                        # everything the user sees
+    │   │   ├── ReportView.java          # view interface used by the controller
+    │   │   ├── ConsoleReportView.java   # console text (stdout / stderr)
+    │   │   ├── TextTable.java           # aligned console columns
+    │   │   └── CsvReportWriter.java     # --report CSV (UTF-8 with BOM)
+    │   ├── model/                       # domain types, no I/O
+    │   │   ├── Table.java               # format-independent headers + rows (Table.Row)
+    │   │   ├── Issue.java               # row / column / message / severity record
+    │   │   ├── Role.java                # roles, EN/DE/RO header synonyms, units of measure
+    │   │   ├── HeaderMode.java          # AUTO / YES / NO
+    │   │   ├── ColumnMatch.java         # one detected role → column
+    │   │   └── ColumnMapping.java       # all detected roles
+    │   ├── io/                          # reading files into a Table
+    │   │   ├── TableReader.java         # facade: load file, pick format, read
+    │   │   ├── TableFormatFactory.java  # picks the format by extension or content
+    │   │   ├── TableFormat.java         # strategy interface
+    │   │   ├── DelimitedTextFormat.java # CSV / TXT / TSV strategy
+    │   │   ├── XlsxFormat.java          # .xlsx strategy
+    │   │   ├── JsonFormat.java          # JSON strategy
+    │   │   ├── CsvParser.java           # quotes, delimiter detection
+    │   │   ├── XlsxParser.java          # java.util.zip + DOM
+    │   │   ├── JsonParser.java          # minimal JSON parser for arrays of objects
+    │   │   ├── HeaderHeuristic.java     # does the first row look like a header?
+    │   │   ├── TableBuilder.java        # raw records → Table (header handling, row numbers)
+    │   │   ├── SourceFile.java          # bytes, extension, lazily decoded text
+    │   │   ├── RawRecord.java           # parsed record with its line/row number
+    │   │   └── ReadOptions.java         # delimiter + header mode
+    │   ├── detection/
+    │   │   ├── ColumnDetector.java      # header + content scoring, role assignment, --map
+    │   │   └── ColumnStats.java         # per-column value statistics
+    │   ├── config/
+    │   │   ├── Config.java              # rules model
+    │   │   ├── RulesFileParser.java     # rules file → Config
+    │   │   ├── RulesFileWriter.java     # Config → rules file (--suggest-rules)
+    │   │   └── DefaultRulesFactory.java # rules used by auto mode
+    │   ├── validation/
+    │   │   ├── Validator.java           # runs the rules, sorts issues
+    │   │   ├── ValidationRule.java      # strategy interface
+    │   │   ├── ColumnRule.java          # template method for single-column rules
+    │   │   ├── ColumnsExistRule.java, RowWidthRule.java, RequiredRule.java, UniqueRule.java,
+    │   │   │   NumberRule.java, DateRule.java, AllowedValuesRule.java, RecognisedValuesRule.java
+    │   │   ├── RuleSetFactory.java      # Config → ordered list of rules
+    │   │   └── RoleCoverageCheck.java   # auto mode: core roles not detected
+    │   └── util/                        # final classes, private constructors, static methods
+    │       ├── NumberParser.java        # decimal comma / thousands / currency parsing
+    │       ├── Dates.java               # strict dates (uuuu, ResolverStyle.STRICT), pattern detection
+    │       ├── TextDecoder.java         # encoding detection (BOM / UTF-8 / Windows-1252)
+    │       ├── Text.java                # normalization, CSV escaping, column letters
+    │       └── AppInfo.java             # name and version
     └── test/java/importguard/
-        ├── ValidatorTest.java  # original 5-issue example, rules, number parsing
-        ├── DetectionTest.java  # German/Romanian headers, Windows-1252, no header, xlsx, JSON, --map
-        ├── MainTest.java       # CLI end to end, report, --suggest-rules, exit codes
-        └── XlsxTestWriter.java # writes .xlsx files for tests (and examples/products.xlsx)
+        ├── MainTest.java                # CLI end to end, report, --suggest-rules, exit codes
+        ├── cli/CliParserTest.java       # modes, option spellings, error messages
+        ├── controller/ImportGuardControllerTest.java # flow against a recording view
+        ├── view/ConsoleReportViewTest.java # rendering against captured streams, CSV report
+        ├── io/TableFormatFactoryTest.java # format selection, .xls rejection
+        ├── detection/DetectionTest.java # German/Romanian headers, Windows-1252, no header, xlsx, JSON, --map
+        ├── validation/ValidatorTest.java # original 5-issue example, rules, number parsing
+        ├── validation/ValidationRulesTest.java # each rule in isolation, rule order
+        ├── util/TextTest.java           # helpers, utility-class shape
+        └── testsupport/                 # TestData fixtures, XlsxTestWriter (also builds examples/products.xlsx)
 ```
+
+---
+
+## Architecture & design patterns
+
+The code is split into layers. Dependencies point inwards: `cli`/`controller`/`view` use the logic packages, the logic packages use `model` and `util`, and nothing in the logic packages prints or knows about the command line.
+
+| Layer | Package | Responsibility |
+|---|---|---|
+| Entry point | `importguard.Main` | Creates the console view and the controller, calls `System.exit` with the result |
+| Control | `cli`, `controller` | Parse arguments into `CliOptions`; orchestrate read → detect → validate → report; map the outcome to an exit code |
+| View | `view` | All output: console text, help/usage, errors, CSV report |
+| Logic | `io`, `detection`, `config`, `validation` | Read files, detect columns, load/build rules, validate |
+| Model | `model` | Immutable domain types (`Table`, `Issue`, `Role`, `ColumnMapping`, ...) |
+| Utilities | `util` | Stateless helpers: `final` classes with private constructors |
+
+Patterns used, and where:
+
+- **Model–View–Controller.** `ImportGuardController` decides *what* happens and *what* to show; `ReportView` (implemented by `ConsoleReportView`) decides *how* it looks. The controller never prints, so it is tested with a recording view (`ImportGuardControllerTest`), and another front end (for example HTML or JSON output) only needs a new `ReportView`.
+- **Strategy.** `io.TableFormat` has one implementation per format (`DelimitedTextFormat`, `XlsxFormat`, `JsonFormat`). `validation.ValidationRule` has one implementation per check (`RequiredRule`, `UniqueRule`, `NumberRule`, `DateRule`, `AllowedValuesRule`, `RecognisedValuesRule`, `ColumnsExistRule`, `RowWidthRule`); `Validator` runs whatever list it is given.
+- **Factory.** `TableFormatFactory` picks the format strategy from the extension or the file content (and rejects old `.xls`). `RuleSetFactory` turns a `Config` into an ordered list of rules. `DefaultRulesFactory` builds the auto-mode `Config` from a detected `ColumnMapping`.
+- **Facade.** `TableReader.read(path, options)` hides loading the bytes, decoding, choosing the format and building the `Table` behind one call.
+- **Template Method.** `ColumnRule` resolves the column once per table and calls `checkValue` (or `checkRaw` for rules that need blanks) for each row; concrete rules only implement the check itself.
+- **Builder + immutable value objects.** `CliOptions` is an immutable record built step by step by `CliParser` via `CliOptions.Builder`. `Table`, `Issue`, `ColumnMatch`, `ColumnMapping`, `ReadOptions` and `RawRecord` are records; collections are copied defensively.
+- **Utility classes.** `NumberParser`, `Dates`, `TextDecoder`, `Text` and `AppInfo` are `final` with private constructors and only static members.
+
+Adding a format means one new `TableFormat` plus one line in `TableFormatFactory`. Adding a rule means one new `ValidationRule` (usually a `ColumnRule`), a rules-file key in `RulesFileParser`/`RulesFileWriter` and one line in `RuleSetFactory`.
 
 ---
 
